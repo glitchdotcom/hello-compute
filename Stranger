@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Stranger Things: The Shadow</title>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+        
+        /* The Camera Background */
+        #input_video { 
+            position: absolute; width: 100%; height: 100%; object-fit: cover;
+            transform: scaleX(-1); filter: saturate(0.2) contrast(1.5) brightness(0.7) hue-rotate(-20deg);
+        }
+
+        /* The Creepy Overlay */
+        #dust-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: url('https://www.transparenttextures.com/patterns/stardust.png');
+            opacity: 0.3; pointer-events: none; z-index: 5;
+        }
+
+        canvas { position: absolute; top: 0; left: 0; z-index: 10; }
+        
+        #ui-text {
+            position: absolute; bottom: 40px; width: 100%; text-align: center;
+            color: #700; font-family: 'serif'; font-size: 24px; letter-spacing: 10px;
+            text-shadow: 0 0 10px #f00; z-index: 20; animation: flicker 2s infinite;
+        }
+
+        @keyframes flicker { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+    <video id="input_video" autoplay playsinline></video>
+    <div id="dust-overlay"></div>
+    <div id="ui-text">RUN.</div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // --- Stranger Things "Ash" Particles ---
+        const count = 4000;
+        const geo = new THREE.BufferGeometry();
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+
+        for(let i=0; i<count*3; i++) {
+            positions[i] = (Math.random() - 0.5) * 10;
+            colors[i] = Math.random() > 0.8 ? 1 : 0; // Random red sparks
+        }
+
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({ size: 0.06, vertexColors: true, transparent: true, opacity: 0.8 });
+        const shadowAvatar = new THREE.Points(geo, mat);
+        scene.add(shadowAvatar);
+
+        camera.position.z = 5;
+
+        // --- Pose Tracking ---
+        const video = document.getElementById('input_video');
+        const pose = new Pose({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true });
+
+        let joints = [];
+        pose.onResults(res => {
+            if (res.poseLandmarks) {
+                joints = res.poseLandmarks.map(p => ({
+                    x: (p.x - 0.5) * -10,
+                    y: (p.y - 0.5) * -8,
+                    z: -p.z * 5
+                }));
+            }
+        });
+
+        const cam = new Camera(video, { onFrame: async () => await pose.send({image: video}), width: 640, height: 480 });
+        cam.start();
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            const pArray = geo.attributes.position.array;
+
+            if (joints.length > 0) {
+                for (let i = 0; i < count; i++) {
+                    const i3 = i * 3;
+                    // Pick a random body joint for each particle to "haunt"
+                    const target = joints[i % joints.length];
+                    
+                    // The "Shadow" movement logic
+                    pArray[i3] += (target.x - pArray[i3]) * 0.15 + (Math.random() - 0.5) * 0.2;
+                    pArray[i3+1] += (target.y - pArray[i3+1]) * 0.15 + (Math.random() - 0.5) * 0.2;
+                    pArray[i3+2] += (target.z - pArray[i3+2]) * 0.15;
+                }
+            } else {
+                // If no body seen, make particles drift like ash
+                for (let i = 0; i < count * 3; i++) pArray[i] += Math.sin(Date.now() * 0.001 + i) * 0.01;
+            }
+
+            geo.attributes.position.needsUpdate = true;
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
